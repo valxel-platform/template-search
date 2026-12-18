@@ -1,0 +1,33 @@
+# The template conformance suite (.github/scripts/conformance.py, managed by the platform): the built
+# image does what every search repo must. It starts against its own database and Kafka; a document
+# arrives on its topic: the worker indexes it, continuing the trace, and counts it.
+image: "template-search:ci"  # the tag CI builds
+command: "./gradlew bootRun"  # conformance.py local: the app as a process
+# It serves no HTTP (no endpoints: nothing calls a worker), so it is up once Spring says so.
+ready_log: "Started Application"
+# No HTTP server, so no /metrics: product events are read from the summary line, printed once a minute.
+events_from: logs
+start_s: 120
+postgres: "postgres:17-alpine"
+kafka: "apache/kafka:4.1.0"
+env:
+  DATABASE_URL: "{postgres_jdbc}"
+  DATABASE_USER: postgres
+  DATABASE_PASSWORD: "{postgres_password}"
+  KAFKA_BOOTSTRAP: "{kafka}"
+  WORKER_TOPICS: conformance.template-service.search.v1
+  FLAGS_URL: "{ofrep}"
+  PRODUCT: conformance
+  ENVIRONMENT: ci
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: "{otlp}/v1/traces"
+steps:
+  - produce:
+      topic: conformance.template-service.search.v1
+      key: d-1
+      value: {specversion: "1.0", id: e-1, source: conformance/catalog-api, type: valxel.search.document.upserted.v1,
+              time: "2026-11-04T12:00:00Z", data: {id: d-1, kind: product, tenant: t1, title: Garden hose,
+              body: Watering made easy, readers: [public], url: /p/d-1}}
+    wait_s: 65   # past the first summary line
+# The document is indexed, continuing its trace, and counted as a product event. Search reads no flag:
+# the service that calls search_documents_for() holds the feature's flag.
+checks: [tracing, events]
